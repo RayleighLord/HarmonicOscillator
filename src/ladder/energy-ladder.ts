@@ -12,6 +12,8 @@ const VIEWBOX_WIDTH = 240;
 const VIEWBOX_HEIGHT = 400;
 const FIRST_ROW_Y = 25;
 const LAST_ROW_Y = 375;
+const MOBILE_MEDIA_QUERY = "(max-width: 800px)";
+const REDUCED_MOTION_MEDIA_QUERY = "(prefers-reduced-motion: reduce)";
 
 export const ENERGY_LADDER_STATES: readonly QuantumNumber[] = Object.freeze([
   15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
@@ -56,11 +58,13 @@ export class EnergyLadder {
   readonly stateButtons: ReadonlyMap<number, HTMLButtonElement>;
 
   private readonly host: HTMLElement;
+  private readonly controls: HTMLDivElement;
   private readonly options: EnergyLadderOptions;
   private readonly mutableStateButtons = new Map<number, HTMLButtonElement>();
   private readonly guideLines = new Map<number, SVGLineElement>();
   private readonly cleanup: Cleanup[] = [];
   private selectedState: QuantumState;
+  private isMobile = false;
   private destroyed = false;
 
   constructor(host: HTMLElement, options: EnergyLadderOptions) {
@@ -77,10 +81,12 @@ export class EnergyLadder {
       "aria-label",
       `Quantum harmonic oscillator energy eigenstates from n = ${MIN_QUANTUM_NUMBER} through n = ${MAX_QUANTUM_NUMBER}`,
     );
+    this.bindResponsiveOrientation();
 
     const svg = this.createScale();
     const controls = document.createElement("div");
     controls.className = "energy-ladder__controls";
+    this.controls = controls;
 
     ENERGY_LADDER_STATES.forEach((n, index) => {
       const button = this.createStateButton(n, index);
@@ -239,6 +245,7 @@ export class EnergyLadder {
 
   private handleKeydown(event: KeyboardEvent, currentIndex: number): void {
     let nextIndex: number | null = null;
+    const currentN = ENERGY_LADDER_STATES[currentIndex];
 
     switch (event.key) {
       case "ArrowUp":
@@ -250,6 +257,20 @@ export class EnergyLadder {
           currentIndex + 1,
         );
         break;
+      case "ArrowLeft":
+        if (currentN !== undefined) {
+          nextIndex = ENERGY_LADDER_STATES.indexOf(
+            Math.max(MIN_QUANTUM_NUMBER, currentN - 1) as QuantumNumber,
+          );
+        }
+        break;
+      case "ArrowRight":
+        if (currentN !== undefined) {
+          nextIndex = ENERGY_LADDER_STATES.indexOf(
+            Math.min(MAX_QUANTUM_NUMBER, currentN + 1) as QuantumNumber,
+          );
+        }
+        break;
       case "Home":
         nextIndex = 0;
         break;
@@ -258,6 +279,10 @@ export class EnergyLadder {
         break;
       default:
         return;
+    }
+
+    if (nextIndex === null || nextIndex < 0) {
+      return;
     }
 
     event.preventDefault();
@@ -273,10 +298,82 @@ export class EnergyLadder {
   private commitSelection(n: QuantumNumber, button: HTMLButtonElement): void {
     const changed = this.selectedState.n !== n;
     this.setSelectedState({ n });
-    button.focus();
+    if (this.isMobile) {
+      button.focus({ preventScroll: true });
+      this.centerMobileSelection(button);
+    } else {
+      button.focus();
+    }
     if (changed) {
       this.options.onSelect({ n });
     }
+  }
+
+  private bindResponsiveOrientation(): void {
+    if (typeof window.matchMedia !== "function") {
+      this.setMobileLayout(false);
+      return;
+    }
+
+    const mediaQuery = window.matchMedia(MOBILE_MEDIA_QUERY);
+    this.setMobileLayout(mediaQuery.matches);
+
+    const handleChange = (event: MediaQueryListEvent): void => {
+      this.setMobileLayout(event.matches);
+    };
+
+    if (
+      typeof mediaQuery.addEventListener === "function" &&
+      typeof mediaQuery.removeEventListener === "function"
+    ) {
+      mediaQuery.addEventListener("change", handleChange);
+      this.cleanup.push(() => {
+        mediaQuery.removeEventListener("change", handleChange);
+      });
+      return;
+    }
+
+    if (
+      typeof mediaQuery.addListener === "function" &&
+      typeof mediaQuery.removeListener === "function"
+    ) {
+      mediaQuery.addListener(handleChange);
+      this.cleanup.push(() => {
+        mediaQuery.removeListener(handleChange);
+      });
+    }
+  }
+
+  private setMobileLayout(isMobile: boolean): void {
+    this.isMobile = isMobile;
+    this.root.setAttribute(
+      "aria-orientation",
+      isMobile ? "horizontal" : "vertical",
+    );
+  }
+
+  private centerMobileSelection(button: HTMLButtonElement): void {
+    const centeredLeft =
+      button.offsetLeft - (this.controls.clientWidth - button.offsetWidth) / 2;
+    const maximumLeft = Math.max(
+      0,
+      this.controls.scrollWidth - this.controls.clientWidth,
+    );
+    const left = Math.min(maximumLeft, Math.max(0, centeredLeft));
+    const reducedMotion =
+      typeof window.matchMedia === "function" &&
+      window.matchMedia(REDUCED_MOTION_MEDIA_QUERY).matches;
+
+    if (typeof this.controls.scrollTo === "function") {
+      this.controls.scrollTo({
+        behavior: reducedMotion ? "auto" : "smooth",
+        left,
+        top: this.controls.scrollTop,
+      });
+      return;
+    }
+
+    this.controls.scrollLeft = left;
   }
 
   private listen(

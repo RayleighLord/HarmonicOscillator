@@ -16,6 +16,7 @@ describe("EnergyLadder", () => {
   let ladder: EnergyLadder | null;
 
   beforeEach(() => {
+    vi.stubGlobal("matchMedia", undefined);
     document.body.replaceChildren();
     host = document.createElement("div");
     document.body.append(host);
@@ -25,7 +26,63 @@ describe("EnergyLadder", () => {
   afterEach(() => {
     ladder?.destroy();
     document.body.replaceChildren();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
+
+  function mockMatchMedia(initialMatches: boolean): {
+    mediaQuery: MediaQueryList;
+    setMatches: (matches: boolean) => void;
+  } {
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const mediaQueryState = {
+      matches: initialMatches,
+      media: "(max-width: 800px)",
+      onchange: null,
+      addEventListener: vi.fn(
+        (type: string, listener: EventListenerOrEventListenerObject) => {
+          if (type === "change" && typeof listener === "function") {
+            listeners.add(listener as (event: MediaQueryListEvent) => void);
+          }
+        },
+      ),
+      removeEventListener: vi.fn(
+        (type: string, listener: EventListenerOrEventListenerObject) => {
+          if (type === "change" && typeof listener === "function") {
+            listeners.delete(listener as (event: MediaQueryListEvent) => void);
+          }
+        },
+      ),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
+    };
+    const mediaQuery = mediaQueryState as unknown as MediaQueryList;
+
+    vi.stubGlobal(
+      "matchMedia",
+      vi.fn((query: string) => {
+        if (query === "(max-width: 800px)") {
+          return mediaQuery;
+        }
+        if (query === "(prefers-reduced-motion: reduce)") {
+          return { ...mediaQuery, matches: false } as MediaQueryList;
+        }
+        throw new Error(`Unexpected media query: ${query}`);
+      }),
+    );
+
+    return {
+      mediaQuery,
+      setMatches(matches: boolean): void {
+        mediaQueryState.matches = matches;
+        const event = { matches, media: mediaQueryState.media };
+        for (const listener of listeners) {
+          listener(event as MediaQueryListEvent);
+        }
+      },
+    };
+  }
 
   function createLadder(
     selectedState: QuantumState = { n: 0 },
@@ -48,6 +105,7 @@ describe("EnergyLadder", () => {
     ];
 
     expect(instance.root.tagName).toBe("NAV");
+    expect(instance.root.getAttribute("aria-orientation")).toBe("vertical");
     expect(instance.root.getAttribute("aria-label")).toContain(
       "energy eigenstates from n = 0 through n = 15",
     );
@@ -161,7 +219,7 @@ describe("EnergyLadder", () => {
     expect(onSelect).toHaveBeenCalledOnce();
   });
 
-  it("supports physical arrow navigation plus Home and End", () => {
+  it("supports vertical and logical horizontal arrows plus Home and End", () => {
     const { instance, onSelect } = createLadder({ n: 3 });
     const stateThree = instance.stateButtons.get(3) as HTMLButtonElement;
     stateThree.focus();
@@ -176,6 +234,15 @@ describe("EnergyLadder", () => {
     expect(onSelect).toHaveBeenLastCalledWith({ n: 3 });
     expect(document.activeElement).toBe(stateThree);
 
+    keydown(stateThree, "ArrowLeft");
+    const stateTwo = instance.stateButtons.get(2) as HTMLButtonElement;
+    expect(onSelect).toHaveBeenLastCalledWith({ n: 2 });
+    expect(document.activeElement).toBe(stateTwo);
+
+    keydown(stateTwo, "ArrowRight");
+    expect(onSelect).toHaveBeenLastCalledWith({ n: 3 });
+    expect(document.activeElement).toBe(stateThree);
+
     keydown(stateThree, "Home");
     const stateFifteen = instance.stateButtons.get(15) as HTMLButtonElement;
     expect(onSelect).toHaveBeenLastCalledWith({ n: 15 });
@@ -185,6 +252,142 @@ describe("EnergyLadder", () => {
     const stateZero = instance.stateButtons.get(0) as HTMLButtonElement;
     expect(onSelect).toHaveBeenLastCalledWith({ n: 0 });
     expect(document.activeElement).toBe(stateZero);
+  });
+
+  it("tracks responsive orientation and removes its media listener", () => {
+    const { mediaQuery, setMatches } = mockMatchMedia(false);
+    const { instance } = createLadder();
+
+    expect(instance.root.getAttribute("aria-orientation")).toBe("vertical");
+    expect(mediaQuery.addEventListener).toHaveBeenCalledWith(
+      "change",
+      expect.any(Function),
+    );
+
+    setMatches(true);
+    expect(instance.root.getAttribute("aria-orientation")).toBe("horizontal");
+
+    instance.destroy();
+    ladder = null;
+    expect(mediaQuery.removeEventListener).toHaveBeenCalledWith(
+      "change",
+      expect.any(Function),
+    );
+
+    setMatches(false);
+    expect(instance.root.getAttribute("aria-orientation")).toBe("horizontal");
+  });
+
+  it("centers deliberate mobile selections without scrolling on render updates", () => {
+    mockMatchMedia(true);
+    const { instance, onSelect } = createLadder({ n: 0 });
+    const stateSix = instance.stateButtons.get(6) as HTMLButtonElement;
+    const controls = host.querySelector<HTMLElement>(
+      ".energy-ladder__controls",
+    )!;
+    const scrollTo = vi.fn();
+    Object.defineProperties(controls, {
+      clientWidth: { configurable: true, value: 320 },
+      scrollWidth: { configurable: true, value: 1_088 },
+      scrollTop: { configurable: true, value: 0 },
+      scrollTo: { configurable: true, value: scrollTo },
+    });
+    Object.defineProperties(stateSix, {
+      offsetLeft: { configurable: true, value: 448 },
+      offsetWidth: { configurable: true, value: 64 },
+    });
+
+    expect(instance.root.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    instance.setSelectedState({ n: 5 });
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    stateSix.click();
+    expect(scrollTo).toHaveBeenCalledOnce();
+    expect(scrollTo).toHaveBeenCalledWith({
+      behavior: "smooth",
+      left: 320,
+      top: 0,
+    });
+    expect(document.activeElement).toBe(stateSix);
+    expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  it("honors reduced motion when centering mobile selections", () => {
+    const { mediaQuery } = mockMatchMedia(true);
+    const matchMedia = vi.mocked(window.matchMedia);
+    matchMedia.mockImplementation((query: string) => {
+      if (query === "(max-width: 800px)") {
+        return mediaQuery;
+      }
+      return { ...mediaQuery, matches: true } as MediaQueryList;
+    });
+    const { instance } = createLadder({ n: 0 });
+    const stateOne = instance.stateButtons.get(1) as HTMLButtonElement;
+    const controls = host.querySelector<HTMLElement>(
+      ".energy-ladder__controls",
+    )!;
+    const scrollTo = vi.fn();
+    Object.defineProperties(controls, {
+      clientWidth: { configurable: true, value: 200 },
+      scrollWidth: { configurable: true, value: 1_088 },
+      scrollTop: { configurable: true, value: 7 },
+      scrollTo: { configurable: true, value: scrollTo },
+    });
+    Object.defineProperties(stateOne, {
+      offsetLeft: { configurable: true, value: 80 },
+      offsetWidth: { configurable: true, value: 64 },
+    });
+
+    stateOne.click();
+
+    expect(scrollTo).toHaveBeenCalledWith({
+      behavior: "auto",
+      left: 12,
+      top: 7,
+    });
+  });
+
+  it("falls back to scrollLeft when mobile scrollTo is unavailable", () => {
+    mockMatchMedia(true);
+    const { instance } = createLadder({ n: 0 });
+    const stateFifteen = instance.stateButtons.get(15) as HTMLButtonElement;
+    const controls = host.querySelector<HTMLElement>(
+      ".energy-ladder__controls",
+    )!;
+    Object.defineProperties(controls, {
+      clientWidth: { configurable: true, value: 320 },
+      scrollWidth: { configurable: true, value: 1_088 },
+      scrollLeft: { configurable: true, value: 0, writable: true },
+    });
+    Object.defineProperties(stateFifteen, {
+      offsetLeft: { configurable: true, value: 1_056 },
+      offsetWidth: { configurable: true, value: 64 },
+    });
+
+    stateFifteen.click();
+
+    expect(controls.scrollLeft).toBe(768);
+  });
+
+  it("does not request centering for deliberate desktop selections", () => {
+    mockMatchMedia(false);
+    const { instance } = createLadder({ n: 0 });
+    const stateSix = instance.stateButtons.get(6) as HTMLButtonElement;
+    const controls = host.querySelector<HTMLElement>(
+      ".energy-ladder__controls",
+    )!;
+    const scrollTo = vi.fn();
+    Object.defineProperty(controls, "scrollTo", {
+      configurable: true,
+      value: scrollTo,
+    });
+
+    stateSix.click();
+
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(stateSix);
   });
 
   it("validates updates, keeps SVG identity, and destroys only its own DOM", () => {

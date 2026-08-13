@@ -53,9 +53,11 @@ backend and deploy safely at a GitHub Pages repository subpath.
   than enlarging the ladder. Selection must be communicated with text and `aria-current`, not color
   alone.
 - Preserve Arrow, Home, and End navigation in the ladder and the clean-view toggle with its `H`
-  shortcut. The compact restore control must remain available when the rest of the UI is hidden.
-- On screens at or below 800 pixels, place the plot before the ladder and prevent horizontal
-  overflow and clipped mathematical formulas.
+  shortcut. On mobile, also support Left and Right navigation in visual rung order. The compact
+  restore control must remain available when the rest of the UI is hidden.
+- On screens at or below 800 pixels, place the plot before a horizontally scrollable, nonoverlapping
+  ladder, keep the selected rung visible after user interaction, and prevent document-level
+  horizontal overflow or clipped mathematical formulas.
 - Do not add numerical parameter controls, animation, a numerical Schrodinger solver, a backend,
   a worker, or Three.js.
 - Run unit tests, typecheck, production build, browser smoke tests, and desktop/mobile visual checks

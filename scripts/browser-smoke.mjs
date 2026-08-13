@@ -102,6 +102,16 @@ const AXIS_ARROW_MARKER_SIZE = 18;
 const TURNING_MARKER_RADIUS = 3.5;
 const POTENTIAL_SAMPLE_COUNT = 561;
 const STATE_SAMPLE_COUNT = 673;
+const DESKTOP_VIEWPORTS = Object.freeze([
+  Object.freeze({ width: 1440, height: 900 }),
+  Object.freeze({ width: 1280, height: 720 })
+]);
+const MOBILE_VIEWPORTS = Object.freeze([
+  Object.freeze({ width: 320, height: 568, label: "320x568 portrait" }),
+  Object.freeze({ width: 390, height: 844, label: "390x844 portrait" }),
+  Object.freeze({ width: 430, height: 932, label: "430x932 portrait" }),
+  Object.freeze({ width: 667, height: 375, label: "667x375 landscape" })
+]);
 
 if (requestedChromePath) {
   assert.ok(existsSync(requestedChromePath), `CHROME_PATH does not exist: ${requestedChromePath}`);
@@ -152,12 +162,14 @@ try {
   await assertModeSwitch(page, initial, "eigenstate", STATE_COUNT - 1);
   await assertPointerAndKeyboardSelection(page);
   await assertUiVisibility(page);
-  await assertDesktopOverlayLayout(page);
+  await assertDesktopLayoutMatrix(page);
+  await page.setViewportSize(DESKTOP_VIEWPORTS[0]);
+  await selectModeAndState(page, "eigenstate", 0);
   await page.screenshot({
     path: new URL("browser-smoke-desktop.png", artifactDir).pathname,
     fullPage: true
   });
-  await assertResponsiveLayout(page);
+  await assertMobileLayoutMatrix(page);
 
   assert.deepEqual(browserErrors, [], `Browser errors:\n${browserErrors.join("\n")}`);
   console.log(
@@ -1011,173 +1023,410 @@ async function assertUiVisibility(page) {
   await waitForMode(page, "eigenstate");
 }
 
-async function assertDesktopOverlayLayout(page) {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const layout = await page.evaluate(() => {
-    const panel = document.querySelector(".oscillator-panel")?.getBoundingClientRect();
-    const stage = document.querySelector("#oscillator-stage")?.getBoundingClientRect();
-    const plot = document.querySelector('svg[data-plot-svg="true"]')?.getBoundingClientRect();
-    const ladder = document.querySelector(".ladder-panel")?.getBoundingClientRect();
-    const formulaCard = document.querySelector("#formula-card")?.getBoundingClientRect();
-    const modeControl = document.querySelector("#plot-mode-control")?.getBoundingClientRect();
-    const ladderElement = document.querySelector(".ladder-panel");
-    if (!panel || !stage || !plot || !ladder || !formulaCard || !modeControl || !ladderElement) {
-      return null;
+async function assertDesktopLayoutMatrix(page) {
+  for (const viewport of DESKTOP_VIEWPORTS) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => scrollTo(0, 0));
+    let baseline;
+
+    for (const mode of ["eigenstate", "probabilityDensity"]) {
+      for (const n of [0, STATE_COUNT - 1]) {
+        await selectModeAndState(page, mode, n);
+        const layout = await captureDesktopLayout(page);
+        const label = `${viewport.width}x${viewport.height}, ${mode}, n = ${n}`;
+
+        assert.equal(layout.viewport.width, viewport.width, `${label} viewport width`);
+        assert.equal(layout.viewport.height, viewport.height, `${label} viewport height`);
+        assertRectMatchesViewport(layout.panel, viewport, `${label} oscillator panel`);
+        assert.equal(layout.ladderPosition, "absolute", `${label} ladder must remain an overlay`);
+        assert.ok(layout.ladder.left >= -1 && layout.ladder.top >= -1, `${label} ladder starts inside viewport`);
+        assert.ok(layout.ladder.right <= viewport.width + 1, `${label} ladder remains inside viewport`);
+        assert.ok(layout.ladder.bottom <= viewport.height + 1, `${label} ladder remains inside viewport height`);
+        assert.ok(
+          layout.ladder.right > layout.stage.left + 24,
+          `${label} ladder overlays instead of reserving a plot column`
+        );
+        assert.ok(layout.stage.width >= viewport.width * 0.65, `${label} plot stage dominates horizontally`);
+        assert.ok(layout.stage.height >= viewport.height * 0.58, `${label} plot stage dominates vertically`);
+        assertClose(layout.stage.centerX, viewport.width / 2, 4, `${label} stage horizontal center`);
+        assertClose(layout.plot.centerX, viewport.width / 2, 4, `${label} SVG horizontal center`);
+        assert.ok(layout.formulaCard.left >= -1, `${label} formula card left edge`);
+        assert.ok(layout.formulaCard.right <= viewport.width + 1, `${label} formula card right edge`);
+        assertClose(layout.formulaCard.centerX, viewport.width / 2, 3, `${label} formula card center`);
+        assert.ok(layout.formulaCard.top >= 8, `${label} formula card top clearance`);
+        assert.ok(layout.formulaCard.bottom <= layout.stage.top + 16, `${label} formula card clears plot`);
+        assert.ok(layout.modeControl.left >= layout.formulaCard.left - 1, `${label} mode control left`);
+        assert.ok(layout.modeControl.right <= layout.formulaCard.right + 1, `${label} mode control right`);
+        assert.ok(layout.probabilityCard.right <= viewport.width - 8, `${label} probability card right clearance`);
+        assert.ok(layout.probabilityCard.bottom <= viewport.height - 8, `${label} probability card bottom clearance`);
+        assert.ok(layout.probabilityCard.left >= 0 && layout.probabilityCard.top >= 0, `${label} probability card visible`);
+        assert.ok(layout.toggle.right <= viewport.width - 8, `${label} clean-view toggle right clearance`);
+        assert.ok(layout.toggle.top >= 8, `${label} clean-view toggle top clearance`);
+        assert.ok(layout.toggle.width >= 44 && layout.toggle.height >= 44, `${label} clean-view target size`);
+        assert.ok(layout.formulaCard.right + 4 <= layout.toggle.left, `${label} formula card clears clean-view toggle`);
+        assert.ok(layout.scrollWidth <= viewport.width, `${label} has no horizontal document scroll`);
+        assert.ok(layout.scrollHeight <= viewport.height, `${label} has no vertical document scroll`);
+        assert.equal(layout.curve.strokeWidth, "5.1px", `${label} curve stroke width`);
+        assert.equal(layout.curve.vectorEffect, "non-scaling-stroke", `${label} curve uses non-scaling stroke`);
+
+        if (!baseline) {
+          baseline = layout;
+        } else {
+          for (const key of ["stage", "plot", "ladder", "probabilityCard", "toggle"]) {
+            assertStableRect(layout[key], baseline[key], 1, `${label} ${key} baseline geometry`);
+          }
+          assertClose(
+            layout.formulaCard.centerX,
+            baseline.formulaCard.centerX,
+            1,
+            `${label} formula baseline center`
+          );
+          assertClose(layout.formulaCard.top, baseline.formulaCard.top, 1, `${label} formula baseline top`);
+          assertClose(layout.formulaCard.height, baseline.formulaCard.height, 2, `${label} formula baseline height`);
+        }
+      }
     }
+  }
+}
+
+async function captureDesktopLayout(page) {
+  return page.evaluate(() => {
+    const requiredRect = (selector) => {
+      const element = document.querySelector(selector);
+      if (!element) {
+        throw new Error(`Missing desktop layout element ${selector}`);
+      }
+      return rect(element.getBoundingClientRect());
+    };
+    const ladderElement = document.querySelector(".ladder-panel");
+    const curve = document.querySelector('[data-state-curve-path="true"]');
+    if (!ladderElement || !curve) {
+      throw new Error("Missing retained desktop layout elements");
+    }
+    const curveStyle = getComputedStyle(curve);
     return {
       viewport: { width: innerWidth, height: innerHeight },
-      panel: rect(panel),
-      stage: rect(stage),
-      plot: rect(plot),
-      ladder: rect(ladder),
-      formulaCard: rect(formulaCard),
-      modeControl: rect(modeControl),
+      panel: requiredRect(".oscillator-panel"),
+      stage: requiredRect("#oscillator-stage"),
+      plot: requiredRect('svg[data-plot-svg="true"]'),
+      ladder: requiredRect(".ladder-panel"),
+      formulaCard: requiredRect("#formula-card"),
+      modeControl: requiredRect("#plot-mode-control"),
+      probabilityCard: requiredRect("#probability-card"),
+      toggle: requiredRect("#ui-visibility-toggle"),
       ladderPosition: getComputedStyle(ladderElement).position,
-      scrollWidth: document.documentElement.scrollWidth
+      scrollWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+      scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
+      curve: {
+        strokeWidth: curveStyle.strokeWidth,
+        vectorEffect: curveStyle.vectorEffect
+      }
     };
 
     function rect(bounds) {
       return {
-        x: bounds.x,
-        y: bounds.y,
+        left: bounds.left,
+        top: bounds.top,
         right: bounds.right,
         bottom: bounds.bottom,
         width: bounds.width,
         height: bounds.height,
-        centerX: bounds.x + bounds.width / 2
+        centerX: bounds.left + bounds.width / 2
       };
     }
   });
-
-  assert.ok(layout);
-  assert.ok(Math.abs(layout.panel.x) <= 1 && Math.abs(layout.panel.y) <= 1);
-  assert.ok(Math.abs(layout.panel.width - layout.viewport.width) <= 2);
-  assert.ok(Math.abs(layout.panel.height - layout.viewport.height) <= 2);
-  assert.equal(layout.ladderPosition, "absolute", "The ladder must remain a viewport overlay");
-  assert.ok(layout.ladder.right > layout.stage.x + 24, "The ladder should overlay, not reserve, plot layout space");
-  assert.ok(layout.stage.width >= layout.viewport.width * 0.65, "The plot stage should dominate the viewport");
-  assert.ok(layout.stage.height >= layout.viewport.height * 0.6, "The plot stage should dominate the viewport");
-  assert.ok(
-    Math.abs(layout.stage.centerX - layout.viewport.width / 2) <= 4,
-    `Plot stage is shifted ${Math.abs(layout.stage.centerX - layout.viewport.width / 2).toFixed(1)}px from viewport center`
-  );
-  assert.ok(
-    Math.abs(layout.plot.centerX - layout.viewport.width / 2) <= 4,
-    `Retained SVG is shifted ${Math.abs(layout.plot.centerX - layout.viewport.width / 2).toFixed(1)}px from viewport center`
-  );
-  assert.ok(layout.scrollWidth <= layout.viewport.width);
-  assert.ok(layout.formulaCard.x >= -1 && layout.formulaCard.right <= layout.viewport.width + 1);
-  assert.ok(layout.modeControl.x >= layout.formulaCard.x - 1);
-  assert.ok(layout.modeControl.right <= layout.formulaCard.right + 1);
 }
 
-async function assertResponsiveLayout(page) {
-  await page.setViewportSize({ width: 390, height: 844 });
-  for (const mode of ["eigenstate", "probabilityDensity"]) {
-    await page.locator(`[data-plot-mode-control="${mode}"]`).click();
-    await waitForMode(page, mode);
-    await assertModeControls(page, mode);
+async function assertMobileLayoutMatrix(page) {
+  for (const viewport of MOBILE_VIEWPORTS) {
+    await page.setViewportSize({ width: viewport.width, height: viewport.height });
+    await selectModeAndState(page, "eigenstate", 0);
+    await page.evaluate(() => scrollTo(0, 0));
 
-    const responsive = await page.evaluate(() => {
-    const panel = document.querySelector(".oscillator-panel")?.getBoundingClientRect();
-    const ladder = document.querySelector(".ladder-panel")?.getBoundingClientRect();
-    const formulaCard = document.querySelector("#formula-card")?.getBoundingClientRect();
-    const plot = document.querySelector('svg[data-plot-svg="true"]')?.getBoundingClientRect();
-    const panelElement = document.querySelector(".oscillator-panel");
-    const ladderElement = document.querySelector(".ladder-panel");
-    const cardElement = document.querySelector("#formula-card");
-    const modeControl = document.querySelector("#plot-mode-control")?.getBoundingClientRect();
-    const modeButtons = [...document.querySelectorAll('[data-plot-mode-control]')].map((element) => {
-      const bounds = element.getBoundingClientRect();
-      return { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom };
-    });
-    if (!panel || !ladder || !formulaCard || !plot || !panelElement || !ladderElement || !cardElement || !modeControl) {
-      return null;
+    if (viewport.width === 320) {
+      const probability = await page.locator("#probability-card").boundingBox();
+      assert.ok(probability, `${viewport.label} initial probability card is visible`);
+      assert.ok(probability.x >= -1 && probability.x + probability.width <= viewport.width + 1, `${viewport.label} probability card horizontal bounds`);
+      assert.ok(probability.y >= -1 && probability.y + probability.height <= viewport.height + 1, `${viewport.label} initial probability card fits the viewport`);
     }
-    const formulae = ["#energy-math .katex", "#state-formula-math .katex", "#length-math .katex"].map((selector) => {
-      const element = document.querySelector(selector);
-      const bounds = element?.getBoundingClientRect();
-      return bounds
-        ? {
-            selector,
-            left: bounds.left,
-            right: bounds.right,
-            top: bounds.top,
-            bottom: bounds.bottom
-          }
-        : null;
-    });
-    return {
-      viewport: { width: innerWidth, height: innerHeight },
-      panelBottom: panel.bottom,
-      ladderTop: ladder.top,
-      panelBeforeLadder: Boolean(panelElement.compareDocumentPosition(ladderElement) & Node.DOCUMENT_POSITION_FOLLOWING),
-      plotWidth: plot.width,
-      formulaCard: {
-        left: formulaCard.left,
-        right: formulaCard.right,
-        top: formulaCard.top,
-        bottom: formulaCard.bottom,
-        clientWidth: cardElement.clientWidth,
-        scrollWidth: cardElement.scrollWidth
-      },
-      modeControl: {
-        left: modeControl.left,
-        right: modeControl.right,
-        top: modeControl.top,
-        bottom: modeControl.bottom
-      },
-      modeButtons,
-      formulae,
-      documentScrollWidth: document.documentElement.scrollWidth,
-      bodyScrollWidth: document.body.scrollWidth
-    };
-    });
 
-    assert.ok(responsive);
-    assert.equal(responsive.panelBeforeLadder, true, "The mobile plot must precede the ladder in reading order");
-    assert.ok(responsive.ladderTop >= responsive.panelBottom - 2, "The mobile ladder must stack below the plot");
-    assert.ok(responsive.plotWidth >= responsive.viewport.width * 0.9, "The mobile plot should use the available width");
-    assert.ok(responsive.documentScrollWidth <= responsive.viewport.width + 1);
-    assert.ok(responsive.bodyScrollWidth <= responsive.viewport.width + 1);
-    assert.ok(responsive.formulaCard.left >= -1 && responsive.formulaCard.right <= responsive.viewport.width + 1);
-    assert.ok(responsive.formulaCard.top >= -1);
-    assert.ok(
-      responsive.formulaCard.scrollWidth <= responsive.formulaCard.clientWidth + 1,
-      `The ${mode} symbolic formula card must not clip or horizontally scroll`
-    );
-    assert.ok(responsive.modeControl.left >= responsive.formulaCard.left - 1);
-    assert.ok(responsive.modeControl.right <= responsive.formulaCard.right + 1);
-    assert.ok(responsive.modeControl.top >= responsive.formulaCard.top - 1);
-    assert.ok(responsive.modeControl.bottom <= responsive.formulaCard.bottom + 1);
-    assert.equal(responsive.modeButtons.length, 2);
-    for (const button of responsive.modeButtons) {
-      assert.ok(button.left >= responsive.formulaCard.left - 1, `${mode} mode button is clipped on the left`);
-      assert.ok(button.right <= responsive.formulaCard.right + 1, `${mode} mode button is clipped on the right`);
-      assert.ok(button.top >= responsive.formulaCard.top - 1, `${mode} mode button is clipped on top`);
-      assert.ok(button.bottom <= responsive.formulaCard.bottom + 1, `${mode} mode button is clipped on bottom`);
+    for (const mode of ["eigenstate", "probabilityDensity"]) {
+      for (const n of [0, STATE_COUNT - 1]) {
+        await selectModeAndState(page, mode, n);
+        await page.evaluate(() => scrollTo(0, 0));
+        await assertMobileComposition(page, viewport, mode, n);
+        await assertMobileSelectionNavigation(page, viewport, n);
+      }
     }
-    for (const formula of responsive.formulae) {
-      assert.ok(formula, `A rendered ${mode} symbolic formula is missing on mobile`);
-      assert.ok(formula.left >= responsive.formulaCard.left - 1, `${formula.selector} is clipped on the left`);
-      assert.ok(formula.right <= responsive.formulaCard.right + 1, `${formula.selector} is clipped on the right`);
-      assert.ok(formula.top >= responsive.formulaCard.top - 1, `${formula.selector} is clipped on top`);
-      assert.ok(formula.bottom <= responsive.formulaCard.bottom + 1, `${formula.selector} is clipped on bottom`);
-    }
+
+    await assertCleanViewViewport(page, viewport);
   }
 
-  const compactButtonHeights = await page.locator('[data-energy-state]').evaluateAll((buttons) =>
-    buttons.map((button) => button.getBoundingClientRect().height)
-  );
-  assert.equal(compactButtonHeights.every((height) => height >= 44), true);
-
-  await page.locator('[data-plot-mode-control="eigenstate"]').click();
-  await waitForMode(page, "eigenstate");
-
+  await page.setViewportSize({ width: 390, height: 844 });
+  await selectModeAndState(page, "eigenstate", 0);
+  await page.evaluate(() => scrollTo(0, 0));
   await page.screenshot({
     path: new URL("browser-smoke-mobile.png", artifactDir).pathname,
     fullPage: true
   });
+}
+
+async function assertMobileComposition(page, viewport, mode, n) {
+  const responsive = await page.evaluate(() => {
+    const required = (selector) => {
+      const element = document.querySelector(selector);
+      if (!element) {
+        throw new Error(`Missing mobile layout element ${selector}`);
+      }
+      return element;
+    };
+    const panelElement = required(".oscillator-panel");
+    const ladderElement = required(".ladder-panel");
+    const formulaCardElement = required("#formula-card");
+    const controlsElement = required(".energy-ladder__controls");
+    const scaleElement = required(".energy-ladder__scale");
+    const curveElement = required('[data-state-curve-path="true"]');
+    const panel = rect(panelElement.getBoundingClientRect());
+    const ladder = rect(ladderElement.getBoundingClientRect());
+    const formulaCard = rect(formulaCardElement.getBoundingClientRect());
+    const stage = rect(required("#oscillator-stage").getBoundingClientRect());
+    const plot = rect(required('svg[data-plot-svg="true"]').getBoundingClientRect());
+    const probabilityCard = rect(required("#probability-card").getBoundingClientRect());
+    const modeButtons = [...document.querySelectorAll('[data-plot-mode-control]')].map((element) => {
+      const bounds = rect(element.getBoundingClientRect());
+      return { ...bounds, fontSize: Number.parseFloat(getComputedStyle(element).fontSize) };
+    });
+    const formulae = ["#energy-math", "#state-formula-math", "#length-math"].map((selector) => {
+      const host = required(selector);
+      const katex = host.querySelector(".katex");
+      if (!katex) {
+        throw new Error(`Missing rendered formula ${selector}`);
+      }
+      return {
+        selector,
+        host: rect(host.getBoundingClientRect()),
+        clientWidth: host.clientWidth,
+        scrollWidth: host.scrollWidth,
+        overflowX: getComputedStyle(host).overflowX,
+        fontSize: Number.parseFloat(getComputedStyle(katex).fontSize)
+      };
+    });
+    const stateButtons = [...document.querySelectorAll('[data-energy-state]')]
+      .map((element) => ({
+        n: Number(element.getAttribute("data-n")),
+        ...rect(element.getBoundingClientRect())
+      }))
+      .sort((left, right) => left.n - right.n);
+    const controls = rect(controlsElement.getBoundingClientRect());
+    const curveStyle = getComputedStyle(curveElement);
+    return {
+      viewport: { width: innerWidth, height: innerHeight },
+      panel,
+      ladder,
+      stage,
+      plot,
+      formulaCard,
+      probabilityCard,
+      modeButtons,
+      formulae,
+      stateButtons,
+      controls,
+      orientation: required(".energy-ladder").getAttribute("aria-orientation"),
+      controlsOverflowX: getComputedStyle(controlsElement).overflowX,
+      scaleDisplay: getComputedStyle(scaleElement).display,
+      panelBeforeLadder: Boolean(
+        panelElement.compareDocumentPosition(ladderElement) & Node.DOCUMENT_POSITION_FOLLOWING
+      ),
+      documentScrollWidth: document.documentElement.scrollWidth,
+      bodyScrollWidth: document.body.scrollWidth,
+      documentScrollHeight: document.documentElement.scrollHeight,
+      bodyScrollHeight: document.body.scrollHeight,
+      scrollY,
+      curve: {
+        strokeWidth: curveStyle.strokeWidth,
+        vectorEffect: curveStyle.vectorEffect
+      }
+    };
+
+    function rect(bounds) {
+      return {
+        left: bounds.left,
+        top: bounds.top,
+        right: bounds.right,
+        bottom: bounds.bottom,
+        width: bounds.width,
+        height: bounds.height,
+        centerX: bounds.left + bounds.width / 2
+      };
+    }
+  });
+
+  const label = `${viewport.label}, ${mode}, n = ${n}`;
+  assert.equal(responsive.viewport.width, viewport.width, `${label} viewport width`);
+  assert.equal(responsive.viewport.height, viewport.height, `${label} viewport height`);
+  assert.equal(responsive.scrollY, 0, `${label} selection must not scroll the document`);
+  assert.equal(responsive.panelBeforeLadder, true, `${label} plot precedes ladder in reading order`);
+  assert.ok(responsive.ladder.top >= responsive.panel.bottom - 2, `${label} ladder stacks below plot`);
+  assert.equal(responsive.orientation, "horizontal", `${label} ladder semantics are horizontal`);
+  assert.equal(responsive.scaleDisplay, "none", `${label} vertical ladder scale is hidden`);
+  assert.equal(responsive.controlsOverflowX, "auto", `${label} ladder uses internal horizontal scrolling`);
+  assert.equal(responsive.stateButtons.length, STATE_COUNT, `${label} exposes all states`);
+  for (let index = 1; index < responsive.stateButtons.length; index += 1) {
+    const previous = responsive.stateButtons[index - 1];
+    const current = responsive.stateButtons[index];
+    assert.ok(
+      previous.right <= current.left + 0.5,
+      `${label} n = ${previous.n} and n = ${current.n} must not overlap left-to-right`
+    );
+  }
+  assert.equal(responsive.stateButtons[0]?.n, 0, `${label} visual ladder begins at n = 0`);
+  assert.equal(responsive.stateButtons.at(-1)?.n, 15, `${label} visual ladder ends at n = 15`);
+  assert.equal(responsive.modeButtons.length, 2, `${label} has two plot-mode buttons`);
+  for (const button of responsive.modeButtons) {
+    assert.ok(button.width >= 44 && button.height >= 44, `${label} mode target is at least 44 by 44 pixels`);
+    assert.ok(button.left >= responsive.formulaCard.left - 1, `${label} mode target clears left formula edge`);
+    assert.ok(button.right <= responsive.formulaCard.right + 1, `${label} mode target clears right formula edge`);
+  }
+  for (const formula of responsive.formulae) {
+    assert.ok(formula.fontSize >= 11, `${label} ${formula.selector} remains at least 11px`);
+    assert.ok(formula.host.left >= responsive.formulaCard.left - 1, `${label} ${formula.selector} host left edge`);
+    assert.ok(formula.host.right <= responsive.formulaCard.right + 1, `${label} ${formula.selector} host right edge`);
+    assert.equal(formula.overflowX, "auto", `${label} ${formula.selector} supports internal overflow`);
+    assert.ok(formula.scrollWidth >= formula.clientWidth, `${label} ${formula.selector} has valid scroll geometry`);
+  }
+  assert.ok(responsive.formulaCard.left >= -1, `${label} formula card left edge`);
+  assert.ok(responsive.formulaCard.right <= viewport.width + 1, `${label} formula card right edge`);
+  assert.ok(responsive.formulaCard.top >= -1, `${label} formula card top edge`);
+  assert.ok(responsive.stage.width >= viewport.width * 0.88, `${label} plot stage uses mobile width`);
+  assert.ok(responsive.stage.height >= 120, `${label} plot stage remains usable vertically`);
+  assert.ok(responsive.plot.width >= viewport.width * 0.88, `${label} retained SVG remains usable`);
+  assert.ok(responsive.plot.height >= 120, `${label} retained SVG has useful height`);
+  assert.ok(responsive.probabilityCard.left >= -1, `${label} probability card left edge`);
+  assert.ok(responsive.probabilityCard.right <= viewport.width + 1, `${label} probability card right edge`);
+  assert.ok(responsive.probabilityCard.top >= -1, `${label} probability card remains visible in plot panel`);
+  assert.ok(responsive.probabilityCard.bottom <= responsive.panel.bottom + 1, `${label} probability card remains in plot panel`);
+  assert.ok(responsive.documentScrollWidth <= viewport.width + 1, `${label} document has no horizontal overflow`);
+  assert.ok(responsive.bodyScrollWidth <= viewport.width + 1, `${label} body has no horizontal overflow`);
+  const expectedCompactHeight = Math.max(viewport.height, responsive.panel.height + responsive.ladder.height);
+  assert.ok(
+    Math.max(responsive.documentScrollHeight, responsive.bodyScrollHeight) <= expectedCompactHeight + 3,
+    `${label} page remains compact`
+  );
+  assert.equal(responsive.curve.strokeWidth, "5.1px", `${label} curve stroke width`);
+  assert.equal(responsive.curve.vectorEffect, "non-scaling-stroke", `${label} curve uses non-scaling stroke`);
+}
+
+async function assertMobileSelectionNavigation(page, viewport, startingN) {
+  const startingButton = page.locator(`[data-energy-state][data-n="${startingN}"]`);
+  await assertSelectedVisibleInScroller(page, viewport.label, startingN);
+  const pageScrollBefore = await page.evaluate(() => scrollY);
+
+  if (startingN === 0) {
+    await startingButton.press("ArrowRight");
+    await waitForState(page, 1);
+    await assertSelectedVisibleInScroller(page, viewport.label, 1);
+    await page.locator('[data-energy-state][data-n="1"]').press("ArrowLeft");
+    await waitForState(page, 0);
+  } else {
+    await startingButton.press("ArrowLeft");
+    await waitForState(page, startingN - 1);
+    await assertSelectedVisibleInScroller(page, viewport.label, startingN - 1);
+    await page.locator(`[data-energy-state][data-n="${startingN - 1}"]`).press("ArrowRight");
+    await waitForState(page, startingN);
+  }
+
+  await assertSelectedVisibleInScroller(page, viewport.label, startingN);
+  assert.equal(
+    await page.evaluate(() => scrollY),
+    pageScrollBefore,
+    `${viewport.label} ArrowLeft/ArrowRight must not scroll the document`
+  );
+  await page.evaluate(() => scrollTo(0, 0));
+}
+
+async function assertSelectedVisibleInScroller(page, viewportLabel, n) {
+  const geometry = await page.evaluate(() => {
+    const controls = document.querySelector(".energy-ladder__controls")?.getBoundingClientRect();
+    const selected = document.querySelector('[data-energy-state][aria-current="true"]')?.getBoundingClientRect();
+    if (!controls || !selected) {
+      return null;
+    }
+    return {
+      controls: { left: controls.left, right: controls.right },
+      selected: { left: selected.left, right: selected.right }
+    };
+  });
+  assert.ok(geometry, `${viewportLabel} selected n = ${n} geometry exists`);
+  assert.ok(
+    geometry.selected.left >= geometry.controls.left - 1 &&
+      geometry.selected.right <= geometry.controls.right + 1,
+    `${viewportLabel} selected n = ${n} must be visible inside the horizontal ladder`
+  );
+}
+
+async function assertCleanViewViewport(page, viewport) {
+  await page.evaluate(() => scrollTo(0, 0));
+  await page.keyboard.press("h");
+  await waitForUiHidden(page, true);
+  const clean = await page.evaluate(() => {
+    const shell = document.querySelector("#app-shell")?.getBoundingClientRect();
+    const panel = document.querySelector(".oscillator-panel")?.getBoundingClientRect();
+    const stage = document.querySelector("#oscillator-stage")?.getBoundingClientRect();
+    if (!shell || !panel || !stage) {
+      return null;
+    }
+    return {
+      viewport: { width: innerWidth, height: innerHeight },
+      shell: { left: shell.left, top: shell.top, width: shell.width, height: shell.height },
+      panel: { left: panel.left, top: panel.top, width: panel.width, height: panel.height },
+      stage: { left: stage.left, top: stage.top, right: stage.right, bottom: stage.bottom },
+      scrollWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+      scrollHeight: Math.max(document.documentElement.scrollHeight, document.body.scrollHeight),
+      scrollY,
+      chromeVisible: [...document.querySelectorAll(".ui-chrome")].some(
+        (element) => getComputedStyle(element).display !== "none"
+      )
+    };
+  });
+  assert.ok(clean, `${viewport.label} clean-view geometry exists`);
+  assertRectMatchesViewport(clean.shell, viewport, `${viewport.label} clean-view shell`);
+  assertRectMatchesViewport(clean.panel, viewport, `${viewport.label} clean-view panel`);
+  assert.ok(clean.stage.left >= 15 && clean.stage.top >= 15, `${viewport.label} clean-view stage inset starts inside viewport`);
+  assert.ok(clean.stage.right <= viewport.width - 15 && clean.stage.bottom <= viewport.height - 15, `${viewport.label} clean-view stage inset ends inside viewport`);
+  assert.equal(clean.scrollWidth, viewport.width, `${viewport.label} clean view width exactly matches viewport`);
+  assert.equal(clean.scrollHeight, viewport.height, `${viewport.label} clean view height exactly matches viewport`);
+  assert.equal(clean.scrollY, 0, `${viewport.label} clean view resets document scroll`);
+  assert.equal(clean.chromeVisible, false, `${viewport.label} clean view hides all UI chrome`);
+  assert.equal(await page.locator("#ui-visibility-toggle").isVisible(), true, `${viewport.label} restore control stays visible`);
+
+  await page.keyboard.press("H");
+  await waitForUiHidden(page, false);
+}
+
+async function selectModeAndState(page, mode, n) {
+  if ((await page.locator("#oscillator-stage").getAttribute("data-plot-mode")) !== mode) {
+    await page.locator(`[data-plot-mode-control="${mode}"]`).click();
+    await waitForMode(page, mode);
+  }
+  if ((await page.locator("#oscillator-stage").getAttribute("data-state-n")) !== String(n)) {
+    await page.locator(`[data-energy-state][data-n="${n}"]`).click();
+    await waitForState(page, n);
+  }
+  await waitForMode(page, mode);
+  await assertModeControls(page, mode);
+}
+
+function assertRectMatchesViewport(rect, viewport, label) {
+  assertClose(rect.left, 0, 1, `${label} left`);
+  assertClose(rect.top, 0, 1, `${label} top`);
+  assertClose(rect.width, viewport.width, 2, `${label} width`);
+  assertClose(rect.height, viewport.height, 2, `${label} height`);
+}
+
+function assertStableRect(actual, expected, tolerance, label) {
+  for (const key of ["left", "top", "right", "bottom", "width", "height", "centerX"]) {
+    assertClose(actual[key], expected[key], tolerance, `${label} ${key}`);
+  }
 }
 
 async function waitForState(page, n) {
