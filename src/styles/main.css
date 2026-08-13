@@ -1,0 +1,762 @@
+:root {
+  color-scheme: dark;
+  --page: #030405;
+  --page-deep: #000102;
+  --surface: rgba(8, 11, 15, 0.78);
+  --surface-strong: rgba(13, 17, 23, 0.94);
+  --ink: #f4f7fb;
+  --muted: #aeb7c3;
+  --faint: #7d8794;
+  --border: rgba(210, 220, 232, 0.16);
+  --border-strong: rgba(109, 152, 229, 0.42);
+  --focus: #8fb6ff;
+  --state-color: #6d98e5;
+  --selected: var(--state-color);
+  --shadow: rgba(0, 0, 0, 0.52);
+  --font-sans: "Avenir Next", "Trebuchet MS", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  min-width: 300px;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  color: var(--ink);
+  background: var(--page);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+output {
+  font: inherit;
+}
+
+button {
+  color: inherit;
+}
+
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.app-shell {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.oscillator-panel {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(109, 152, 229, 0.035), transparent 43%),
+    var(--page-deep);
+}
+
+.oscillator-panel::before {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background:
+    linear-gradient(90deg, rgba(0, 1, 2, 0.48), transparent 17%),
+    radial-gradient(circle at 50% 50%, transparent 54%, rgba(0, 0, 0, 0.5) 100%);
+  content: "";
+  pointer-events: none;
+}
+
+.oscillator-stage {
+  position: absolute;
+  z-index: 0;
+  inset: clamp(7.6rem, 14vh, 9.2rem) clamp(1rem, 3vw, 3rem) clamp(4.8rem, 9vh, 6.2rem);
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+}
+
+.oscillator-plot-svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.plot-background {
+  fill: rgba(4, 7, 10, 0.2);
+  stroke: none;
+}
+
+.plot-axis,
+.plot-axis-line,
+.selected-energy-line {
+  vector-effect: non-scaling-stroke;
+}
+
+.plot-label-object {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.plot-math-label {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  align-items: center;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.plot-math-label .katex {
+  font-size: 1em;
+}
+
+.energy-label-math {
+  color: var(--state-color);
+  font-size: 22px;
+}
+
+.potential-label-math {
+  color: rgba(226, 233, 241, 0.56);
+  font-size: 20px;
+}
+
+.plot-axis,
+.plot-axis-line {
+  fill: none;
+  stroke: rgba(244, 247, 251, 0.46);
+  stroke-width: 1.4;
+}
+
+.plot-axis-arrow,
+.plot-axis-arrowhead {
+  fill: rgba(244, 247, 251, 0.64);
+}
+
+.potential-path {
+  fill: none;
+  stroke: rgba(226, 233, 241, 0.3);
+  stroke-width: 2.6;
+  vector-effect: non-scaling-stroke;
+}
+
+.selected-energy-line {
+  stroke: var(--state-color);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.52;
+}
+
+.probability-density-path,
+.eigenstate-path {
+  fill: none;
+  stroke: var(--state-color);
+  stroke-width: 5.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.turning-marker {
+  fill: var(--state-color);
+  stroke: var(--page-deep);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.formula-card,
+.probability-card,
+.ui-visibility-toggle {
+  position: absolute;
+  z-index: 8;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 12px 32px var(--shadow);
+  backdrop-filter: blur(18px) saturate(130%);
+}
+
+.formula-card {
+  top: 1rem;
+  left: 50%;
+  display: grid;
+  grid-template-columns: auto 1px minmax(0, auto) 1px auto;
+  align-items: stretch;
+  gap: 0;
+  width: max-content;
+  max-width: calc(100% - 24rem);
+  padding: 0.34rem 0.45rem;
+  border-radius: 18px;
+  transform: translateX(-50%);
+}
+
+.formula-item {
+  display: grid;
+  min-width: 0;
+  place-items: center;
+  align-content: center;
+  gap: 0.32rem;
+  padding: 0.5rem 0.78rem;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.formula-label {
+  color: var(--faint);
+  font-size: 0.54rem;
+  font-weight: 800;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+
+.formula-math,
+.formula-expression {
+  min-width: 0;
+  font-size: clamp(0.96rem, 1.2vw, 1.2rem);
+}
+
+.formula-divider {
+  align-self: stretch;
+  width: 1px;
+  min-height: 3rem;
+  margin-block: 0.36rem;
+  background: var(--border);
+}
+
+.formula-state .formula-expression {
+  font-size: clamp(0.9rem, 1.08vw, 1.12rem);
+}
+
+.formula-state__header {
+  display: flex;
+  min-height: 1.5rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.65rem;
+}
+
+.plot-mode-control {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: rgba(0, 1, 2, 0.38);
+}
+
+.plot-mode-control__option {
+  display: grid;
+  min-width: 2.6rem;
+  min-height: 1.5rem;
+  place-items: center;
+  padding: 0.1rem 0.5rem;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  line-height: 1;
+  transition: color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.plot-mode-control__option:hover {
+  color: var(--ink);
+}
+
+.plot-mode-control__option.is-active,
+.plot-mode-control__option[aria-pressed="true"] {
+  color: var(--ink);
+  background: color-mix(in srgb, var(--state-color) 25%, rgba(13, 17, 23, 0.92));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--state-color) 42%, transparent);
+}
+
+.plot-mode-control__option .katex {
+  font-size: 0.88em;
+}
+
+.formula-length,
+.length-math {
+  color: var(--muted);
+}
+
+.probability-card {
+  right: max(1rem, env(safe-area-inset-right));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  display: grid;
+  gap: 0.18rem;
+  width: max-content;
+  max-width: calc(100% - 2rem);
+  padding: 0.62rem 0.82rem 0.68rem;
+  border-radius: 14px;
+}
+
+.probability-card h2 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.61rem;
+  font-weight: 760;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.probability-value {
+  display: block;
+  color: var(--state-color);
+  font-family: var(--font-mono);
+  font-size: 1.48rem;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+}
+
+.ui-visibility-toggle {
+  top: max(1rem, env(safe-area-inset-top));
+  right: max(1rem, env(safe-area-inset-right));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.44rem;
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0.54rem 0.78rem;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.7rem;
+  font-weight: 740;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+}
+
+.ui-visibility-toggle:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-strong);
+  transform: translateY(-1px);
+}
+
+.ui-visibility-toggle svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+}
+
+.visibility-slash {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 2;
+  opacity: 0;
+}
+
+.ladder-panel {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: clamp(17.5rem, 20vw, 18rem);
+  padding: 1.4rem 0.75rem 1rem 1.5rem;
+  pointer-events: none;
+}
+
+.ladder-header,
+.energy-ladder {
+  pointer-events: auto;
+}
+
+.ladder-header h1 {
+  max-width: 18rem;
+  margin: 0;
+  font-size: clamp(1.35rem, 1.8vw, 1.75rem);
+  letter-spacing: -0.045em;
+  line-height: 1.04;
+}
+
+#energy-ladder {
+  width: 11rem;
+  height: calc(100% - 5.4rem);
+  min-height: 25rem;
+  max-height: 38rem;
+}
+
+.energy-ladder {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  margin-top: 0.65rem;
+}
+
+.energy-ladder__scale,
+.energy-ladder__controls {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.energy-ladder__axis {
+  stroke: rgba(244, 247, 251, 0.34);
+  stroke-width: 1.25;
+  vector-effect: non-scaling-stroke;
+}
+
+.energy-ladder__guide {
+  stroke: transparent;
+  stroke-width: 3;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.energy-ladder__guide.is-active {
+  stroke: transparent;
+  stroke-width: 5;
+}
+
+.energy-ladder__controls {
+  display: block;
+}
+
+.energy-ladder__state {
+  position: relative;
+  display: grid;
+  width: 64px;
+  min-width: 64px;
+  height: 44px;
+  min-height: 44px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  color: var(--muted);
+  background: transparent;
+  cursor: pointer;
+  overflow: visible;
+}
+
+.energy-ladder__state::after {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3rem;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(244, 247, 251, 0.58);
+  content: "";
+  opacity: 0.72;
+  transform: translate(-50%, -50%);
+  transition: width 140ms ease, height 140ms ease, opacity 140ms ease, filter 140ms ease;
+}
+
+.energy-ladder__state:hover {
+  color: var(--ink);
+  background: transparent;
+}
+
+.energy-ladder__state:hover::after {
+  width: 3.15rem;
+  opacity: 0.94;
+}
+
+.energy-ladder__state.is-active,
+.energy-ladder__state[aria-current="true"] {
+  color: var(--state-color);
+  font-weight: 760;
+}
+
+.energy-ladder__state.is-active::after,
+.energy-ladder__state[aria-current="true"]::after {
+  width: 3.18rem;
+  height: 5px;
+  background: var(--state-color);
+  opacity: 1;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--state-color) 54%, transparent));
+}
+
+.energy-ladder__state-label {
+  position: absolute;
+  z-index: 1;
+  right: calc(100% + 0.46rem);
+  min-width: 3.6rem;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.sr-only {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+html[data-ui-hidden="true"],
+html[data-ui-hidden="true"] body {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.app-shell[data-ui-hidden="true"] .ui-chrome {
+  display: none;
+}
+
+.app-shell[data-ui-hidden="true"] .oscillator-stage {
+  inset: 1rem;
+}
+
+.app-shell[data-ui-hidden="true"] .ui-visibility-toggle {
+  width: 2.75rem;
+  padding: 0;
+  border-color: transparent;
+  background: rgba(8, 11, 15, 0.42);
+  opacity: 0.68;
+}
+
+.app-shell[data-ui-hidden="true"] .ui-visibility-toggle:hover,
+.app-shell[data-ui-hidden="true"] .ui-visibility-toggle:focus-visible {
+  opacity: 1;
+}
+
+.app-shell[data-ui-hidden="true"] .ui-visibility-toggle span {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.app-shell[data-ui-hidden="true"] .visibility-slash {
+  opacity: 1;
+}
+
+@media (max-width: 1100px) and (min-width: 801px) {
+  .formula-card {
+    max-width: calc(100% - 19rem);
+  }
+
+  .formula-item {
+    gap: 0.22rem;
+    padding: 0.42rem 0.42rem;
+  }
+
+  .formula-label {
+    font-size: 0.46rem;
+  }
+
+  .formula-math,
+  .formula-expression {
+    font-size: clamp(0.62rem, 0.9vw, 0.78rem);
+  }
+
+  .formula-state .formula-expression {
+    font-size: clamp(0.56rem, 0.82vw, 0.7rem);
+  }
+}
+
+@media (max-width: 800px) {
+  html,
+  body {
+    height: auto;
+    min-height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .app-shell {
+    height: auto;
+    min-height: calc(70dvh + 36rem);
+    overflow: visible;
+  }
+
+  .oscillator-panel {
+    position: relative;
+    width: 100%;
+    height: 70dvh;
+    min-height: 35rem;
+  }
+
+  .oscillator-stage {
+    inset: 11rem 0.2rem 5.8rem;
+  }
+
+  .formula-card {
+    top: 3.85rem;
+    left: 0.65rem;
+    right: 0.65rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    width: auto;
+    max-width: none;
+    padding: 0.34rem 0.5rem;
+    transform: none;
+  }
+
+  .formula-item {
+    gap: 0.2rem;
+    padding: 0.3rem 0.45rem;
+  }
+
+  .formula-divider {
+    display: none;
+  }
+
+  .formula-math,
+  .formula-expression {
+    max-width: 100%;
+    font-size: clamp(0.67rem, 2.2vw, 0.85rem);
+  }
+
+  .formula-state .formula-expression {
+    font-size: clamp(0.54rem, 1.95vw, 0.75rem);
+  }
+
+  .ui-visibility-toggle {
+    top: 0.65rem;
+    right: 0.65rem;
+    width: 2.75rem;
+    padding: 0;
+  }
+
+  .ui-visibility-toggle span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .probability-card {
+    right: 0.65rem;
+    bottom: 0.65rem;
+    width: max-content;
+    max-width: calc(100% - 1.3rem);
+  }
+
+  .ladder-panel {
+    position: relative;
+    width: 100%;
+    height: 36rem;
+    padding: 1.4rem 1.2rem 1rem;
+    background: #020304;
+  }
+
+  .ladder-header h1 {
+    max-width: 15rem;
+  }
+
+  #energy-ladder {
+    width: min(15rem, 100%);
+    height: 29rem;
+    min-height: 0;
+    max-height: none;
+    margin-inline: auto;
+  }
+
+  .app-shell[data-ui-hidden="true"] {
+    height: 100dvh;
+    min-height: 100dvh;
+  }
+
+  .app-shell[data-ui-hidden="true"] .oscillator-panel {
+    position: absolute;
+    inset: 0;
+    width: 100vw;
+    height: 100dvh;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 520px) {
+  .oscillator-panel {
+    min-height: 39rem;
+    height: 74dvh;
+  }
+
+  .app-shell {
+    min-height: calc(74dvh + 36rem);
+  }
+
+  .oscillator-stage {
+    inset: 11rem -0.3rem 5.9rem;
+  }
+
+  .formula-card {
+    padding: 0.3rem 0.42rem;
+  }
+
+  .formula-label {
+    font-size: 0.46rem;
+  }
+
+  .formula-math,
+  .formula-expression {
+    max-width: 100%;
+    font-size: clamp(0.58rem, 2.5vw, 0.72rem);
+  }
+
+  .formula-state .formula-expression {
+    font-size: clamp(0.5rem, 2.15vw, 0.62rem);
+  }
+
+  .probability-card {
+    padding: 0.56rem 0.7rem 0.6rem;
+  }
+
+  .probability-value {
+    font-size: 1.3rem;
+  }
+}
+
+@media (max-height: 700px) and (min-width: 801px) {
+  .oscillator-stage {
+    inset-block: 6.2rem 4.5rem;
+  }
+
+  #energy-ladder {
+    height: calc(100% - 5rem);
+    min-height: 22rem;
+  }
+
+  .ladder-panel {
+    padding-top: 0.8rem;
+  }
+
+  .ladder-header h1 {
+    font-size: 1.35rem;
+  }
+
+  .probability-card {
+    padding-block: 0.62rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}

@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="description"
+      content="Explore the eigenstates and probability densities of the quantum harmonic oscillator."
+    />
+    <link rel="icon" href="./logo.svg" type="image/svg+xml" />
+    <title>Harmonic Oscillator</title>
+  </head>
+  <body>
+    <div id="app-shell" class="app-shell" data-ui-hidden="false">
+      <main class="oscillator-panel" aria-labelledby="explorer-title">
+        <section
+          id="formula-card"
+          class="formula-card formula-card--prominent ui-chrome"
+          aria-label="Symbolic harmonic oscillator equations"
+        >
+          <div class="formula-item formula-energy">
+            <span class="formula-label">Energy</span>
+            <div id="energy-math" class="formula-math formula-expression"></div>
+          </div>
+          <span class="formula-divider" aria-hidden="true"></span>
+          <div class="formula-item formula-state">
+            <div class="formula-state__header">
+              <span id="state-formula-label" class="formula-label">Eigenstate</span>
+              <div
+                id="plot-mode-control"
+                class="plot-mode-control"
+                role="group"
+                aria-label="Quantity to plot"
+              >
+                <button
+                  type="button"
+                  class="plot-mode-control__option is-active"
+                  data-plot-mode-control="eigenstate"
+                  aria-label="Plot eigenstate psi n"
+                  aria-pressed="true"
+                >
+                  <span data-plot-mode-math="eigenstate" aria-hidden="true"></span>
+                </button>
+                <button
+                  type="button"
+                  class="plot-mode-control__option"
+                  data-plot-mode-control="probabilityDensity"
+                  aria-label="Plot probability density absolute psi n squared"
+                  aria-pressed="false"
+                >
+                  <span data-plot-mode-math="probabilityDensity" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+            <div id="state-formula-math" class="formula-math formula-expression"></div>
+          </div>
+          <span class="formula-divider" aria-hidden="true"></span>
+          <div class="formula-item formula-length">
+            <span class="formula-label">Length scale</span>
+            <div id="length-math" class="formula-math formula-expression"></div>
+          </div>
+        </section>
+
+        <div
+          id="oscillator-stage"
+          class="oscillator-stage"
+          role="region"
+          aria-label="Harmonic oscillator potential and selected eigenstate"
+          aria-describedby="plot-description"
+        ></div>
+
+        <section
+          id="probability-card"
+          class="probability-card ui-chrome"
+          aria-labelledby="probability-heading"
+        >
+          <h2 id="probability-heading">Forbidden-region probability</h2>
+          <output id="probability-value" class="probability-value" aria-live="polite">—</output>
+        </section>
+
+        <button
+          id="ui-visibility-toggle"
+          class="ui-visibility-toggle"
+          type="button"
+          aria-controls="formula-card ladder-panel probability-card"
+          aria-expanded="true"
+          aria-label="Hide interface"
+          title="Hide interface (H)"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M2.2 12s3.6-6 9.8-6 9.8 6 9.8 6-3.6 6-9.8 6-9.8-6-9.8-6Zm9.8 3.2A3.2 3.2 0 1 0 12 8.8a3.2 3.2 0 0 0 0 6.4Z" />
+            <path class="visibility-slash" d="M4 4 20 20" />
+          </svg>
+          <span id="clean-view-label">Hide UI</span>
+        </button>
+
+        <p id="plot-description" class="sr-only">
+          The pale parabola is the harmonic oscillator potential. The signed eigenstate is plotted
+          from the common zero axis. Use the quantity selector to show its probability density
+          instead. The fixed-width energy line is labeled E, and the potential is labeled V of x
+          beside its upper-right branch.
+        </p>
+      </main>
+
+      <aside id="ladder-panel" class="ladder-panel ui-chrome" aria-labelledby="explorer-title">
+        <header class="ladder-header">
+          <h1 id="explorer-title">Harmonic Oscillator</h1>
+        </header>
+        <h2 id="ladder-heading" class="sr-only">Quantum state selector</h2>
+        <div id="energy-ladder" aria-labelledby="ladder-heading"></div>
+      </aside>
+
+      <p id="interaction-status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
