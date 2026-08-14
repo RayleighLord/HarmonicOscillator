@@ -101,7 +101,7 @@ button:focus-visible,
 }
 
 .plot-background {
-  fill: rgba(4, 7, 10, 0.2);
+  fill: transparent;
   stroke: none;
 }
 
